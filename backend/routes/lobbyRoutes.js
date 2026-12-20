@@ -15,6 +15,7 @@ import {
 } from "../controllers/lobbyController.js";
 
 import { protect } from "../middleware/authMiddleware.js";
+import { submitRateLimiter } from "../middleware/rateLimitMiddleware.js";
 
 const router = express.Router();
 
@@ -41,6 +42,7 @@ router.get(
 router.post(
   "/contest/:code/submit",
   protect,
+  submitRateLimiter,
   submitCode
 );
 router.get(

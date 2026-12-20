@@ -3,6 +3,7 @@ import generateLobbyCode from "../utils/generateLobbyCode.js";
 import { io } from "../server.js";
 import Question from "../models/Question.js";
 import { runCodeAgainstTestCases } from "./executeController.js";
+import { CACHE_KEYS, getCache, setCache, deleteCache } from "../utils/cache.js";
 
 export const createLobby = async (req, res) => {
   try {
@@ -75,6 +76,7 @@ export const createLobby = async (req, res) => {
     });
 
     if (visibility === "Public") {
+      await deleteCache(CACHE_KEYS.PUBLIC_LOBBIES);
       io.emit("publicLobbiesUpdated");
     }
 
@@ -129,6 +131,7 @@ export const joinLobby = async (req, res) => {
       await lobby.save();
       io.to(lobby.code).emit("lobbyUpdated");
       if (lobby.visibility === "Public") {
+        await deleteCache(CACHE_KEYS.PUBLIC_LOBBIES);
         io.emit("publicLobbiesUpdated");
       }
     }
@@ -192,6 +195,7 @@ export const leaveLobby = async (req, res) => {
       });
       io.to(lobby.code).emit("lobbyDeleted");
       if (lobby.visibility === "Public") {
+        await deleteCache(CACHE_KEYS.PUBLIC_LOBBIES);
         io.emit("publicLobbiesUpdated");
       }
       return res.json({
@@ -208,6 +212,7 @@ export const leaveLobby = async (req, res) => {
     await lobby.save();
     io.to(lobby.code).emit("lobbyUpdated");
     if (lobby.visibility === "Public") {
+      await deleteCache(CACHE_KEYS.PUBLIC_LOBBIES);
       io.emit("publicLobbiesUpdated");
     }
     res.json({
@@ -256,6 +261,7 @@ export const startContest = async (req, res) => {
 
     io.to(lobby.code).emit("contestStarted");
     if (lobby.visibility === "Public") {
+      await deleteCache(CACHE_KEYS.PUBLIC_LOBBIES);
       io.emit("publicLobbiesUpdated");
     }
 
@@ -323,9 +329,7 @@ export const getContest = async (req, res) => {
   try {
     const lobby = await Lobby.findOne({
       code: req.params.code.toUpperCase(),
-    })
-      .populate("questions")
-      .populate("participants", "username email");
+    }).populate("participants", "username email");
 
     if (!lobby) {
       return res.status(404).json({
@@ -339,8 +343,13 @@ export const getContest = async (req, res) => {
       });
     }
 
-    const questions = lobby.questions.map(
-      (question) => {
+    // Cache static contest questions separately while keeping scores/participants live
+    const questionsCacheKey = CACHE_KEYS.contestQuestions(lobby.code);
+    let questions = await getCache(questionsCacheKey);
+
+    if (!questions) {
+      await lobby.populate("questions");
+      questions = lobby.questions.map((question) => {
         const { publicTCs } = getPublicAndPrivateTestCases(question);
 
         return {
@@ -351,10 +360,16 @@ export const getContest = async (req, res) => {
           examples: question.examples,
           constraints: question.constraints,
           starterCode: question.starterCode,
-          testCases: publicTCs.map(tc => ({ input: tc.input, output: tc.output })),
+          testCases: publicTCs.map((tc) => ({ input: tc.input, output: tc.output })),
         };
-      }
-    );
+      });
+
+      const remainingSeconds = lobby.contestEndsAt
+        ? Math.floor((new Date(lobby.contestEndsAt).getTime() - Date.now()) / 1000)
+        : 3600;
+      const ttlSeconds = Math.min(Math.max(remainingSeconds, 60), 3600);
+      await setCache(questionsCacheKey, questions, ttlSeconds);
+    }
 
     res.json({
       code: lobby.code,
@@ -395,6 +410,7 @@ export const submitCode = async (req, res) => {
       if (lobby.status === "started") {
         lobby.status = "finished";
         await lobby.save();
+        await deleteCache(CACHE_KEYS.contestQuestions(lobby.code));
       }
       return res.status(400).json({ message: "Contest has already finished" });
     }
@@ -535,6 +551,7 @@ export const getResults = async (req, res) => {
     if (lobby.status === "started" && lobby.contestEndsAt && new Date() > new Date(lobby.contestEndsAt)) {
       lobby.status = "finished";
       await lobby.save();
+      await deleteCache(CACHE_KEYS.contestQuestions(lobby.code));
     }
 
     res.json({
@@ -587,6 +604,7 @@ export const endContest = async (req, res) => {
     lobby.status = "finished";
     lobby.contestEndsAt = new Date();
     await lobby.save();
+    await deleteCache(CACHE_KEYS.contestQuestions(lobby.code));
 
     io.to(lobby.code).emit("contestEnded");
 
@@ -643,12 +661,19 @@ export const getUserHistory = async (req, res) => {
 
 export const getPublicLobbies = async (req, res) => {
   try {
+    const cachedLobbies = await getCache(CACHE_KEYS.PUBLIC_LOBBIES);
+    if (cachedLobbies) {
+      return res.json(cachedLobbies);
+    }
+
     const lobbies = await Lobby.find({
       visibility: "Public",
       status: "waiting",
     })
       .populate("host", "username email")
       .sort({ createdAt: -1 });
+
+    await setCache(CACHE_KEYS.PUBLIC_LOBBIES, lobbies, 30);
 
     res.json(lobbies);
   } catch (error) {

@@ -29,6 +29,7 @@ An arena for real-time competitive coding battles! Clash of Codes allows develop
 - **Frontend**: React, React Router Dom, Socket.io-client, TailwindCSS / Custom Glassmorphism.
 - **Backend**: Node.js, Express, Socket.io, JWT Authentication, CORS.
 - **Database**: MongoDB (via Mongoose).
+- **Caching & Rate Limiting**: Redis (optional — gracefully degrades if `REDIS_URL` is unset).
 - **Execution Sandbox**: Piston Execution Proxy / Custom Node VM runner.
 
 ---
@@ -63,13 +64,14 @@ To run this project locally, clone the repository and configure your backend and
    ```bash
    npm install
    ```
-3. Create a `.env` file in `/backend` with the following variables:
+3. Create a `.env` file in `/backend` (see `backend/.env.example`) with the following variables:
    ```env
    PORT=5000
    MONGO_URI=your_mongodb_connection_string
    JWT_SECRET=your_super_secret_jwt_key
    EXECUTION_MODE=local   # options: local, piston-proxy
    FRONTEND_URL=http://localhost:5173
+   REDIS_URL=redis://localhost:6379   # optional: enables caching & rate limiting
    ```
 4. Start the backend:
    ```bash

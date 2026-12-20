@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import cors from "cors";
 
 import { connectDB } from "./config/db.js";
+import { connectRedis } from "./config/redis.js";
 
 import authRoutes from "./routes/authRoutes.js";
 import lobbyRoutes from "./routes/lobbyRoutes.js";
@@ -43,6 +44,7 @@ app.use(
 app.use(express.json());
 
 connectDB();
+connectRedis();
 initializeSocket(io);
 app.get("/", (req, res) => {
   res.send("Backend Running");
